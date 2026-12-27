@@ -1,15 +1,9 @@
-/* Code Compiler – Multi-Format Code Editor & File Exporter (scriptC.js)
+
+/* Code Compiler – Minimal Multi-Format Code Editor & File Exporter (script.js)
  *
- * Architectural Guarantees:
- * - 100% client-side, plain-text only: user code is NEVER executed, NEVER uploaded.
- * - Zero external dependencies, zero innerHTML usage, zero alert()/confirm() calls.
- * - Backward-compatible with all existing compiled.html element IDs and radio inputs,
- *   while progressively activating Markdown (.md), Custom Format, and PWA hooks.
- *
- * Deployment Path Notes (GitHub Pages /Amp_tool/):
- * - SW_PATH ('./sw.js') and SW_SCOPE ('./') resolve automatically to
- *   '/Amp_tool/sw.js' and '/Amp_tool/' on https://bank-community.github.io/Amp_tool/compiled.html,
- *   and also stay portable if the deployment base path changes later.
+ * - 100% client-side, plain-text only: user code is NEVER executed or uploaded.
+ * - Wired for the minimal index.html: compact format row + More dropdown (Markdown & Custom),
+ *   conditional Custom extension bar, conditional safe Markdown preview, Dark Mode, and PWA hooks.
  */
 (() => {
   'use strict';
@@ -29,45 +23,36 @@
     custom: { ext: '',     label: 'Custom Format' }
   };
 
-  // Known built-in extensions mapped to built-in language keys
   const KNOWN_EXT_MAP = {
-    htm: 'html',
-    html: 'html',
+    htm: 'html', html: 'html',
     css: 'css',
-    js: 'js',
-    mjs: 'js',
+    js: 'js', mjs: 'js',
     txt: 'txt',
-    md: 'md',
-    markdown: 'md'
+    md: 'md', markdown: 'md'
   };
 
-  // Common plain-text / developer extensions auto-routed to Custom Format when typed in #fname
   const COMMON_CUSTOM_EXTS = new Set([
     'json', 'xml', 'csv', 'yaml', 'yml', 'sql', 'log', 'py', 'java',
     'ts', 'jsx', 'tsx', 'sh', 'bash', 'env', 'ini', 'toml', 'php',
     'rb', 'go', 'rs', 'c', 'cpp', 'h', 'hpp', 'svg', 'conf', 'cfg'
   ]);
 
-  // Security sanitization patterns:
-  // Strips C0 controls (0x00-0x1F), DEL (0x7F), OS-illegal filename chars,
-  // and Unicode BiDi override/isolate controls that can spoof file extensions (Audit S3).
   const BAD_FILENAME_CHARS = /[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069<>:"\/\\|?*]/g;
   const WINDOWS_RESERVED_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
   const VALID_CUSTOM_EXT_RE = /^[a-z0-9][a-z0-9_-]{0,14}$/;
   const KNOWN_EXT_TAIL_RE = /\.(html?|css|m?js|txt|md|markdown)$/i;
 
-  // Performance & history thresholds
-  const BIG_BYTES = 5 * 1024 * 1024;           // 5 MB warning threshold
-  const FAST_SIZE_LIMIT = 200000;              // Debounce exact byte count above 200k chars
-  const MD_PREVIEW_MAX_CHARS = 250000;         // Guard Markdown preview on massive files
-  const BLOB_REVOKE_MS = 30000;                // 30s cleanup window for mobile browsers (Audit J8)
+  const BIG_BYTES = 5 * 1024 * 1024;
+  const FAST_SIZE_LIMIT = 200000;
+  const MD_PREVIEW_MAX_CHARS = 250000;
+  const BLOB_REVOKE_MS = 30000;
   const DOWNLOAD_LOCK_MS = 1200;
   const HISTORY_MAX_NORMAL = 80;
-  const HISTORY_MAX_LARGE = 4;                 // Preserves Paste/Clear undo even on > 2 MB files
+  const HISTORY_MAX_LARGE = 4;
   const HISTORY_LARGE_THRESHOLD = 2 * 1024 * 1024;
 
   /* ==========================================================================
-     2. DOM ELEMENT REFERENCES (NULL-SAFE FOR BACKWARD COMPATIBILITY)
+     2. DOM ELEMENT REFERENCES
      ========================================================================== */
   const $ = (id) => document.getElementById(id);
 
@@ -97,34 +82,39 @@
   const dlgM = $('dlgM');
   const radios = [...document.querySelectorAll('input[name="lang"]')];
 
-  // Staged / progressive UI elements from updated compiled.html (all optional / null-safe)
-  const chromeTitle = document.querySelector('.chrome-title');
-  const futureFormatsPanel = $('futureFormatsPanel');
-  const futureFormatsTitle = $('futureFormatsTitle');
-  const markdownStageCard = $('markdownStageCard');
-  const mdPreviewToggle = $('mdPreviewToggle');
-  const customFormatPanel = $('customFormatPanel');
+  // Compact More menu & conditional format controls
+  const moreFmtBtn = $('moreFmtBtn');
+  const moreFmtLbl = $('moreFmtLbl');
+  const moreFmtMenu = $('moreFmtMenu');
+  const selectMdBtn = $('selectMdBtn');
+  const selectCustomBtn = $('selectCustomBtn');
+  const customExtBar = $('customExtBar');
   const customExtInput = $('customExt');
-  const customExtExamples = $('customExtExamples');
+  const mdPreviewBar = $('mdPreviewBar');
+  const mdPreviewToggle = $('mdPreviewToggle');
+  const mdPreviewPane = $('mdPreviewPane');
+
+  // Header & PWA controls
+  const themeToggleBtn = $('themeToggleBtn');
+  const themeBtnLbl = $('themeBtnLbl');
   const installAppBtn = $('installAppBtn');
   const swUpdateBanner = $('swUpdateBanner');
   const swReloadBtn = $('swReloadBtn');
 
-  // Stop safely if essential core elements are missing
   if (!code || !gutter || !fname || !dlBtn) return;
 
   /* ==========================================================================
-     3. APPLICATION STATE
+     3. STATE
      ========================================================================== */
-  let lang = '';                 // '', 'html', 'css', 'js', 'txt', 'md', 'custom'
-  let customExt = '';            // Sanitized custom extension without leading dot
-  let userPicked = false;        // True once user explicitly chooses a format
-  let locked = false;            // Prevents accidental double downloads
-  let tabTrap = true;            // Esc releases Tab so keyboard users can exit editor
+  let lang = '';
+  let customExt = '';
+  let userPicked = false;
+  let locked = false;
+  let tabTrap = true;
+  let mdPreviewVisible = false;
 
   let lastLines = 1;
   let gutterArr = ['1'];
-  let lastByteSize = 0;
   let rafId = 0;
   let toastTimer = 0;
   let sizeTimer = 0;
@@ -132,24 +122,17 @@
   let mdPreviewTimer = 0;
   let historyTimer = 0;
 
-  let mdPreviewVisible = false;
-  let mdPreviewPane = null;
-  let selectMdBtn = null;
-  let selectCustomBtn = null;
-
-  // Hybrid Undo/Redo history stack (Audit J2)
   const history = {
     stack: [{ value: code.value || '', start: 0, end: 0 }],
     index: 0
   };
 
-  // PWA state
   let deferredInstallPrompt = null;
   let waitingWorker = null;
   let swRefreshing = false;
 
   /* ==========================================================================
-     4. UTILITY HELPERS (ZERO-ALLOCATION & SECURITY SAFE)
+     4. UTILITIES
      ========================================================================== */
   function escapeRegExp(str) {
     return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -167,7 +150,6 @@
     });
   }
 
-  // Exact UTF-8 byte length without allocating a Blob on every keystroke (Audit P1)
   function utf8ByteLength(str) {
     let bytes = 0;
     for (let i = 0, len = str.length; i < len; i++) {
@@ -211,10 +193,9 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toastEl.className = '';
-    }, 3600);
+    }, 3400);
   }
 
-  // Native <dialog> confirmation without window.confirm() fallback
   function confirmBox(title, msg) {
     if (!dlg || !dlgT || !dlgM) return Promise.resolve(true);
 
@@ -222,7 +203,6 @@
     dlgM.textContent = msg;
     dlg.returnValue = '';
 
-    // Standard modern modal <dialog>
     if (typeof dlg.showModal === 'function') {
       return new Promise((resolve) => {
         dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
@@ -235,7 +215,6 @@
       });
     }
 
-    // Safe non-confirm() fallback for legacy browsers lacking showModal()
     return new Promise((resolve) => {
       dlg.setAttribute('open', '');
       dlg.style.position = 'fixed';
@@ -262,7 +241,7 @@
   }
 
   /* ==========================================================================
-     5. HYBRID UNDO / REDO HISTORY STACK (Audit J2)
+     5. HYBRID UNDO / REDO HISTORY STACK
      ========================================================================== */
   function maxHistoryFor(text) {
     return text.length > HISTORY_LARGE_THRESHOLD ? HISTORY_MAX_LARGE : HISTORY_MAX_NORMAL;
@@ -278,7 +257,6 @@
     const current = history.stack[history.index];
     if (!force && current && current.value === val) return;
 
-    // Drop redo branch when a new edit happens
     if (history.index < history.stack.length - 1) {
       history.stack.length = history.index + 1;
     }
@@ -299,9 +277,7 @@
 
   function scheduleHistorySnapshot() {
     clearTimeout(historyTimer);
-    historyTimer = setTimeout(() => {
-      pushHistory(false);
-    }, 350);
+    historyTimer = setTimeout(() => pushHistory(false), 350);
   }
 
   function applyHistoryEntry(entry) {
@@ -309,24 +285,17 @@
     code.value = entry.value;
     code.focus();
     const len = code.value.length;
-    const s = Math.min(entry.start, len);
-    const e = Math.min(entry.end, len);
     try {
-      code.setSelectionRange(s, e);
-    } catch (err) {
-      // Ignore selection error on unsupported environments
-    }
+      code.setSelectionRange(Math.min(entry.start, len), Math.min(entry.end, len));
+    } catch (err) {}
     updateHistoryButtons();
     onInput();
   }
 
   function performUndo() {
-    // Capture any pending unsaved typing burst before stepping back
     clearTimeout(historyTimer);
     const cur = history.stack[history.index];
-    if (cur && cur.value !== code.value) {
-      pushHistory(true);
-    }
+    if (cur && cur.value !== code.value) pushHistory(true);
     if (history.index <= 0) {
       toast('Nothing to undo.', 'info');
       return;
@@ -346,7 +315,7 @@
   }
 
   /* ==========================================================================
-     6. EDITOR: INCREMENTAL GUTTER, STATS & SMART INPUT
+     6. EDITOR: GUTTER, STATS & INPUT
      ========================================================================== */
   function syncGutter(shown) {
     if (shown === lastLines) return;
@@ -359,7 +328,6 @@
         added[i] = lineNum;
         gutterArr.push(lineNum);
       }
-      // O(1) incremental DOM append when adding small batches to large files (Audit P2)
       if (lastLines >= 500 && addedCount <= 100) {
         gutter.append(document.createTextNode('\n' + added.join('\n')));
       } else {
@@ -379,21 +347,18 @@
     clearTimeout(sizeTimer);
 
     if (v.length <= FAST_SIZE_LIMIT) {
-      lastByteSize = utf8ByteLength(v);
-      stSize.textContent = fmtSize(lastByteSize);
+      stSize.textContent = fmtSize(utf8ByteLength(v));
       return;
     }
 
-    // Immediate non-blocking estimate for 200k+ char files, followed by exact count on idle
     stSize.textContent = '~' + fmtSize(v.length);
     sizeTimer = setTimeout(() => {
-      lastByteSize = utf8ByteLength(code.value);
-      stSize.textContent = fmtSize(lastByteSize);
+      stSize.textContent = fmtSize(utf8ByteLength(code.value));
     }, 180);
   }
 
   function onInput() {
-    if (rafId) return; // Coalesce rapid bursts into one update per animation frame
+    if (rafId) return;
     rafId = requestAnimationFrame(() => {
       rafId = 0;
       const v = code.value;
@@ -420,14 +385,11 @@
     code.value = text;
     code.scrollTop = 0;
     code.scrollLeft = 0;
-    if (recordHistory) {
-      pushHistory(true);
-    }
+    if (recordHistory) pushHistory(true);
     onInput();
   }
 
   function keepCaretVisible() {
-    // Helps keep the caret in view when setRangeText fallback inserts lines near bottom (Audit J13)
     const before = code.value.slice(0, code.selectionStart);
     const currentLine = countLines(before);
     const lh = parseFloat(getComputedStyle(code).lineHeight) || 22;
@@ -458,14 +420,10 @@
   code.addEventListener('input', () => {
     onInput();
     scheduleHistorySnapshot();
-
-    // Auto-suggest language during manual typing as well (Audit J4)
     if (!userPicked) {
       clearTimeout(typingSuggestTimer);
       typingSuggestTimer = setTimeout(() => {
-        if (!userPicked && code.value.trim().length >= 8) {
-          autoSuggest();
-        }
+        if (!userPicked && code.value.trim().length >= 8) autoSuggest();
       }, 450);
     }
   });
@@ -493,7 +451,6 @@
       return;
     }
 
-    // Keep keyboard Undo/Redo synchronized with the hybrid history stack
     const mod = e.ctrlKey || e.metaKey;
     if (mod && !e.altKey) {
       const k = e.key.toLowerCase();
@@ -515,7 +472,6 @@
     }
   });
 
-  // Auto-indent on Enter (beforeinput works on desktop and Android soft keyboards)
   code.addEventListener('beforeinput', (e) => {
     if (e.inputType !== 'insertLineBreak') return;
     e.preventDefault();
@@ -528,7 +484,7 @@
   });
 
   /* ==========================================================================
-     7. FILENAME SANITIZATION, CUSTOM EXTENSIONS & LANGUAGE DETECTION
+     7. FORMAT SELECTION, MORE DROPDOWN & FILENAME SANITIZATION
      ========================================================================== */
   function cleanCustomExt(raw) {
     return String(raw || '')
@@ -542,7 +498,6 @@
     return VALID_CUSTOM_EXT_RE.test(ext);
   }
 
-  // Iteratively removes trailing dots/spaces and duplicate built-in/custom extensions (Audit J1)
   function cleanName(raw) {
     let n = String(raw || '').replace(BAD_FILENAME_CHARS, '').trim();
     n = n.replace(/^[. \u00a0]+/, '');
@@ -556,9 +511,7 @@
       prev = n;
       n = n.replace(/[. \u00a0]+$/, '');
       n = n.replace(KNOWN_EXT_TAIL_RE, '');
-      if (activeCustomRe) {
-        n = n.replace(activeCustomRe, '');
-      }
+      if (activeCustomRe) n = n.replace(activeCustomRe, '');
     } while (n !== prev);
 
     return n.replace(/^[. \u00a0]+/, '').slice(0, 100);
@@ -566,73 +519,67 @@
 
   function isWindowsReservedName(name) {
     if (!name) return false;
-    // Windows reserves device names even before dots (e.g. CON.txt or CON.backup.txt)
     const baseSegment = name.split('.')[0];
     return WINDOWS_RESERVED_RE.test(name) || WINDOWS_RESERVED_RE.test(baseSegment);
   }
 
-  // Detects either a built-in extension or a common custom extension typed in #fname
   function detectExtFromName(raw) {
     const trimmed = String(raw || '').replace(BAD_FILENAME_CHARS, '').trim().replace(/[. \u00a0]+$/, '');
     const m = trimmed.match(/\.([a-z0-9_-]{1,15})$/i);
     if (!m) return null;
 
     const ext = m[1].toLowerCase();
-    if (KNOWN_EXT_MAP[ext]) {
-      return { lang: KNOWN_EXT_MAP[ext], customExt: '' };
-    }
-    if (COMMON_CUSTOM_EXTS.has(ext) && isValidCustomExt(ext)) {
-      return { lang: 'custom', customExt: ext };
-    }
+    if (KNOWN_EXT_MAP[ext]) return { lang: KNOWN_EXT_MAP[ext], customExt: '' };
+    if (COMMON_CUSTOM_EXTS.has(ext) && isValidCustomExt(ext)) return { lang: 'custom', customExt: ext };
     return null;
   }
 
-  // Improved language heuristic avoiding CSS-comment JS & JSON-as-CSS false positives (Audit J7)
   function sniff(text) {
     const s = text.trimStart().slice(0, 4000);
     if (!s) return '';
 
-    // 1. HTML detection
     if (/^<(!doctype\s+html|!--|html\b|head\b|body\b|div\b|section\b|main\b|header\b|footer\b|article\b|nav\b|form\b|table\b|svg\b|script\b|style\b|link\b|meta\b|h[1-6]\b|p\b|ul\b|ol\b|a\b|span\b)/i.test(s)) {
       return 'html';
     }
-    if (/^<[a-z][\w-]*(\s[^>]*)?>[\s\S]*<\/[a-z][\w-]*>/i.test(s)) {
-      return 'html';
-    }
+    if (/^<[a-z][\w-]*(\s[^>]*)?>[\s\S]*<\/[a-z][\w-]*>/i.test(s)) return 'html';
 
-    // Strip block comments for cleaner CSS vs JS disambiguation
     const noBlockComments = s.replace(/\/\*[\s\S]*?\*\//g, ' ').trimStart();
-
-    // 2. CSS detection (check explicit CSS constructs before JS to prevent comment false positives)
     const looksLikeJson = /^\s*[\[{]/.test(noBlockComments);
     const hasCssAtRule = /(^|\n)\s*@(media|import|keyframes|font-face|supports|layer|charset|container)\b/i.test(noBlockComments);
     const hasCssBlock = !looksLikeJson && /(^|\n)\s*(:root|[.#]?[a-zA-Z*][\w\-:,.\s>+~[\]="']*)\{\s*([a-z-]+\s*:\s*[^;{}]+;|\s*--[a-z0-9-]+\s*:)/i.test(noBlockComments);
     if (hasCssAtRule || hasCssBlock) {
-      // Make sure it isn't actually a JS function/class block
       if (!/\b(function\s*\w*\s*\(|(?:const|let|var)\s+[\w$]+\s*=|=>|import\s+.+\s+from\s+|export\s+)/.test(noBlockComments)) {
         return 'css';
       }
     }
 
-    // 3. JavaScript detection
     if (
       /\b(function\s*[\w$]*\s*\(|(?:const|let|var)\s+[\w$[{]+\s*[=;,]|import\s[^\n]*\sfrom\s|export\s+(?:default|const|let|function|class|async)|class\s+\w+\s*(?:extends\s+\w+\s*)?\{|console\.\w+\s*\(|document\.\w+|window\.\w+|addEventListener\s*\(|fetch\s*\(|JSON\.(?:parse|stringify)\s*\(|require\s*\(|=>)/.test(noBlockComments)
     ) {
       return 'js';
     }
 
-    // 4. Markdown detection (clear structural markers)
     if (
       /(^|\n)#{1,6}\s+\S/.test(s) &&
       (/(^|\n)```/.test(s) || /\[[^\]]+\]\(https?:\/\/[^)]+\)/.test(s) || /(^|\n)[-*+]\s+\S/.test(s) || /\*\*[^*\n]+\*\*/.test(s))
     ) {
       return 'md';
     }
-    if (/(^|\n)```[a-z0-9_-]*\n[\s\S]*?\n```/.test(s)) {
-      return 'md';
-    }
+    if (/(^|\n)```[a-z0-9_-]*\n[\s\S]*?\n```/.test(s)) return 'md';
 
     return 'txt';
+  }
+
+  function closeMoreMenu() {
+    if (moreFmtMenu) moreFmtMenu.hidden = true;
+    if (moreFmtBtn) moreFmtBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleMoreMenu() {
+    if (!moreFmtMenu || !moreFmtBtn) return;
+    const willOpen = moreFmtMenu.hidden;
+    moreFmtMenu.hidden = !willOpen;
+    moreFmtBtn.setAttribute('aria-expanded', String(willOpen));
   }
 
   function syncFormatVisuals() {
@@ -640,32 +587,36 @@
       r.checked = r.value === lang;
     });
 
-    if (markdownStageCard) {
-      const active = lang === 'md';
-      markdownStageCard.style.borderColor = active ? 'var(--ac)' : '';
-      markdownStageCard.style.background = active ? 'var(--ac-soft)' : '';
-      markdownStageCard.style.boxShadow = active ? '0 0 0 1px var(--ac)' : '';
-    }
-    if (selectMdBtn) {
-      const active = lang === 'md';
-      selectMdBtn.setAttribute('aria-pressed', String(active));
-      selectMdBtn.className = active ? 'btn sm primary' : 'btn sm';
-      selectMdBtn.textContent = active ? 'Selected (.md)' : 'Use Markdown (.md)';
+    const isMd = lang === 'md';
+    const isCustom = lang === 'custom';
+    const isMoreActive = isMd || isCustom;
+
+    if (moreFmtBtn) moreFmtBtn.classList.toggle('active', isMoreActive);
+    if (moreFmtLbl) {
+      if (isMd) {
+        moreFmtLbl.textContent = 'MD';
+      } else if (isCustom) {
+        moreFmtLbl.textContent = isValidCustomExt(customExt) ? '.' + customExt : 'Custom';
+      } else {
+        moreFmtLbl.textContent = 'More';
+      }
     }
 
-    if (customFormatPanel) {
-      const active = lang === 'custom';
-      customFormatPanel.style.borderColor = active ? 'var(--ac)' : '';
-      customFormatPanel.style.background = active ? 'var(--ac-soft)' : '';
-      customFormatPanel.style.boxShadow = active ? '0 0 0 1px var(--ac)' : '';
-    }
-    if (selectCustomBtn) {
-      const active = lang === 'custom';
-      selectCustomBtn.setAttribute('aria-pressed', String(active));
-      selectCustomBtn.className = active ? 'btn sm primary' : 'btn sm';
-      selectCustomBtn.textContent = active
-        ? (isValidCustomExt(customExt) ? 'Selected (.' + customExt + ')' : 'Custom Active')
-        : 'Use Custom Format';
+    if (selectMdBtn) selectMdBtn.setAttribute('aria-checked', String(isMd));
+    if (selectCustomBtn) selectCustomBtn.setAttribute('aria-checked', String(isCustom));
+
+    // Show Custom extension bar ONLY when Custom is selected
+    if (customExtBar) customExtBar.hidden = !isCustom;
+
+    // Show Markdown preview bar ONLY when Markdown is selected
+    if (mdPreviewBar) mdPreviewBar.hidden = !isMd;
+    if (!isMd && mdPreviewVisible) {
+      mdPreviewVisible = false;
+      if (mdPreviewPane) mdPreviewPane.hidden = true;
+      if (mdPreviewToggle) {
+        mdPreviewToggle.textContent = 'Show Preview';
+        mdPreviewToggle.setAttribute('aria-expanded', 'false');
+      }
     }
   }
 
@@ -691,8 +642,8 @@
       selectLang(fromName.lang, false, fromName.lang === 'custom' ? fromName.customExt : undefined);
       if (langHint) {
         langHint.textContent = fromName.lang === 'custom'
-          ? 'Custom format (.' + fromName.customExt + ') suggested from your filename.'
-          : LANGS[fromName.lang].label + ' suggested automatically from your filename.';
+          ? 'Custom format .' + fromName.customExt + ' selected from filename.'
+          : LANGS[fromName.lang].label + ' selected from filename.';
       }
       return;
     }
@@ -700,14 +651,102 @@
     const guessed = sniff(code.value);
     if (guessed && LANGS[guessed]) {
       selectLang(guessed, false);
-      if (langHint) {
-        langHint.textContent = LANGS[guessed].label + ' suggested automatically. Select another format to change it.';
-      }
+      if (langHint) langHint.textContent = LANGS[guessed].label + ' detected automatically.';
     }
   }
 
+  if (moreFmtBtn) {
+    moreFmtBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleMoreMenu();
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!moreFmtMenu || moreFmtMenu.hidden) return;
+    if (moreFmtMenu.contains(e.target) || (moreFmtBtn && moreFmtBtn.contains(e.target))) return;
+    closeMoreMenu();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && moreFmtMenu && !moreFmtMenu.hidden) {
+      closeMoreMenu();
+      if (moreFmtBtn) moreFmtBtn.focus();
+    }
+  });
+
+  if (selectMdBtn) {
+    selectMdBtn.addEventListener('click', () => {
+      selectLang('md', true);
+      closeMoreMenu();
+      if (langHint) langHint.textContent = 'Markdown (.md) selected.';
+    });
+  }
+
+  if (selectCustomBtn) {
+    selectCustomBtn.addEventListener('click', () => {
+      selectLang('custom', true, customExtInput ? customExtInput.value : customExt);
+      closeMoreMenu();
+      if (langHint) langHint.textContent = 'Custom format selected.';
+      if (customExtInput) customExtInput.focus();
+    });
+  }
+
+  if (customExtInput) {
+    customExtInput.addEventListener('input', () => {
+      const pos = customExtInput.selectionStart || 0;
+      const rawBefore = customExtInput.value.slice(0, pos);
+      const cleanedBefore = cleanCustomExt(rawBefore);
+      const cleaned = cleanCustomExt(customExtInput.value);
+
+      if (cleaned !== customExtInput.value) {
+        customExtInput.value = cleaned;
+        const nextPos = Math.min(cleanedBefore.length, cleaned.length);
+        try {
+          customExtInput.setSelectionRange(nextPos, nextPos);
+        } catch (err) {}
+      }
+
+      customExt = cleaned;
+      selectLang('custom', true, cleaned);
+    });
+  }
+
+  radios.forEach((r) => {
+    r.addEventListener('change', () => {
+      if (!r.checked) return;
+      closeMoreMenu();
+      selectLang(r.value, true);
+      if (langHint) langHint.textContent = LANGS[r.value].label + ' selected.';
+    });
+  });
+
+  fname.addEventListener('input', () => {
+    const start = fname.selectionStart || 0;
+    const rawBefore = fname.value.slice(0, start);
+    const cleanedBefore = rawBefore.replace(BAD_FILENAME_CHARS, '');
+    const cleaned = fname.value.replace(BAD_FILENAME_CHARS, '');
+
+    if (cleaned !== fname.value) {
+      fname.value = cleaned;
+      const newPos = Math.min(cleanedBefore.length, cleaned.length);
+      try {
+        fname.setSelectionRange(newPos, newPos);
+      } catch (err) {}
+    }
+
+    autoSuggest();
+    refresh();
+  });
+
+  fname.addEventListener('blur', () => {
+    autoSuggest();
+    fname.value = cleanName(fname.value);
+    refresh();
+  });
+
   /* ==========================================================================
-     8. VALIDATION, PREVIEW & STATUS
+     8. VALIDATION & PREVIEW
      ========================================================================== */
   function activeExtension() {
     if (!lang || !LANGS[lang]) return '';
@@ -716,18 +755,12 @@
   }
 
   function problem() {
-    if (!code.value.trim()) return 'Add some code or text first.';
-
+    if (!code.value.trim()) return 'Add some code first.';
     const cleaned = cleanName(fname.value);
     if (!cleaned) return 'Enter a file name.';
-    if (isWindowsReservedName(cleaned)) {
-      return 'That file name is reserved by Windows (CON, PRN, AUX, NUL, COM1–9, LPT1–9). Choose another name.';
-    }
-
-    if (!lang) return 'Select a format: HTML, CSS, JavaScript, Plain Text, Markdown or Custom.';
-    if (lang === 'custom' && !isValidCustomExt(customExt)) {
-      return 'Enter a valid custom extension (1–15 characters: letters, numbers, hyphen or underscore, e.g. json, csv, py).';
-    }
+    if (isWindowsReservedName(cleaned)) return 'Reserved Windows filename. Choose another name.';
+    if (!lang) return 'Select a format.';
+    if (lang === 'custom' && !isValidCustomExt(customExt)) return 'Enter a valid custom extension (e.g. json, py).';
     return '';
   }
 
@@ -743,14 +776,13 @@
     const p = problem();
 
     if (preview) preview.textContent = name || '—';
-    if (chromeTitle) chromeTitle.textContent = name || 'editor-workspace';
 
     if (statusEl) {
       if (locked) {
-        statusEl.textContent = 'Preparing local download…';
+        statusEl.textContent = 'Preparing download…';
         statusEl.className = 'status';
       } else {
-        statusEl.textContent = p || 'Ready to download.';
+        statusEl.textContent = p || 'Ready';
         statusEl.className = 'status' + (p ? '' : ' ready');
       }
     }
@@ -759,7 +791,7 @@
   }
 
   /* ==========================================================================
-     9. SAFE MARKDOWN PREVIEW (100% DOM API, ZERO innerHTML, ZERO SCRIPT EXEC)
+     9. SAFE MARKDOWN PREVIEW (100% DOM API, ZERO innerHTML)
      ========================================================================== */
   function isSafeHref(url) {
     try {
@@ -771,7 +803,6 @@
   }
 
   function appendInlineMarkdown(parent, text) {
-    // Tokenizes `code`, **bold**, *italic*, and [label](url) safely using text nodes
     const tokenRe = /(`[^`]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]+\]\(([^)\s]+)\))/g;
     let lastIndex = 0;
     let match;
@@ -815,7 +846,6 @@
           parent.appendChild(document.createTextNode(token));
         }
       }
-
       lastIndex = tokenRe.lastIndex;
     }
 
@@ -831,7 +861,7 @@
     const raw = code.value;
     if (!raw.trim()) {
       const empty = document.createElement('p');
-      empty.textContent = 'Start typing Markdown in the editor to see a live plain-DOM preview here.';
+      empty.textContent = 'Type Markdown in the editor to preview it here.';
       empty.style.margin = '0';
       empty.style.color = 'var(--mut)';
       mdPreviewPane.appendChild(empty);
@@ -840,7 +870,7 @@
 
     if (raw.length > MD_PREVIEW_MAX_CHARS) {
       const note = document.createElement('p');
-      note.textContent = 'Preview paused for large files over ' + fmtSize(MD_PREVIEW_MAX_CHARS) + ' to keep editing fast.';
+      note.textContent = 'Preview paused for files over ' + fmtSize(MD_PREVIEW_MAX_CHARS) + '.';
       note.style.margin = '0';
       note.style.color = 'var(--warn)';
       mdPreviewPane.appendChild(note);
@@ -852,14 +882,8 @@
 
     while (i < lines.length) {
       const line = lines[i];
+      if (!line.trim()) { i++; continue; }
 
-      // Blank line
-      if (!line.trim()) {
-        i++;
-        continue;
-      }
-
-      // Fenced code block
       if (/^```/.test(line.trim())) {
         const codeLines = [];
         i++;
@@ -867,7 +891,7 @@
           codeLines.push(lines[i]);
           i++;
         }
-        if (i < lines.length) i++; // consume closing fence
+        if (i < lines.length) i++;
         const pre = document.createElement('pre');
         pre.style.margin = '8px 0';
         pre.style.padding = '10px 12px';
@@ -883,7 +907,6 @@
         continue;
       }
 
-      // Horizontal rule
       if (/^(\*{3,}|-{3,}|_{3,})\s*$/.test(line.trim())) {
         const hr = document.createElement('hr');
         hr.style.border = '0';
@@ -894,31 +917,27 @@
         continue;
       }
 
-      // Headings (# to ######)
       const hMatch = line.match(/^(#{1,6})\s+(.*)$/);
       if (hMatch) {
         const level = hMatch[1].length;
         const h = document.createElement('div');
         h.setAttribute('role', 'heading');
-        h.setAttribute('aria-level', String(Math.min(level + 2, 6)));
+        h.setAttribute('aria-level', String(Math.min(level + 1, 6)));
         h.style.fontWeight = '750';
-        h.style.margin = '10px 0 6px';
-        h.style.lineHeight = '1.25';
-        h.style.fontSize = Math.max(0.92, 1.32 - level * 0.08) + 'rem';
+        h.style.margin = '8px 0 4px';
+        h.style.fontSize = Math.max(0.92, 1.3 - level * 0.08) + 'rem';
         appendInlineMarkdown(h, hMatch[2].trim());
         mdPreviewPane.appendChild(h);
         i++;
         continue;
       }
 
-      // Blockquote
       if (/^>\s?/.test(line)) {
         const bq = document.createElement('blockquote');
-        bq.style.margin = '8px 0';
-        bq.style.padding = '6px 12px';
+        bq.style.margin = '6px 0';
+        bq.style.padding = '6px 10px';
         bq.style.borderLeft = '3px solid var(--ac)';
-        bq.style.background = 'var(--surface)';
-        bq.style.color = 'var(--tx-body)';
+        bq.style.background = 'var(--bg-subtle)';
         const parts = [];
         while (i < lines.length && /^>\s?/.test(lines[i])) {
           parts.push(lines[i].replace(/^>\s?/, ''));
@@ -929,7 +948,6 @@
         continue;
       }
 
-      // Unordered list
       if (/^[-*+]\s+/.test(line.trim())) {
         const ul = document.createElement('ul');
         ul.style.margin = '6px 0';
@@ -944,7 +962,6 @@
         continue;
       }
 
-      // Ordered list
       if (/^\d+\.\s+/.test(line.trim())) {
         const ol = document.createElement('ol');
         ol.style.margin = '6px 0';
@@ -959,7 +976,6 @@
         continue;
       }
 
-      // Regular paragraph
       const pLines = [];
       while (
         i < lines.length &&
@@ -981,222 +997,35 @@
     mdPreviewTimer = setTimeout(renderMarkdownPreview, 180);
   }
 
-  /* ==========================================================================
-     10. PROGRESSIVE ACTIVATION OF MARKDOWN & CUSTOM FORMAT UI IN compiled.html
-     ========================================================================== */
-  function activateAdditionalFormatsUI() {
-    // Update Step 01 format strip chips from "staged" to active
-    const stagedChips = document.querySelectorAll('.format-chip.staged');
-    stagedChips.forEach((chip) => chip.classList.remove('staged'));
-    const formatStrip = document.querySelector('.format-strip');
-    if (formatStrip) {
-      formatStrip.querySelectorAll('span').forEach((sp) => {
-        if (sp.textContent.trim() === 'Next update:') {
-          sp.textContent = 'Plus:';
-        }
-      });
-    }
-
-    // Update Additional Formats panel heading & badge
-    if (futureFormatsPanel) {
-      futureFormatsPanel.style.borderStyle = 'solid';
-      if (futureFormatsTitle) {
-        futureFormatsTitle.textContent = 'Markdown & Custom Formats';
-      }
-      const pendingBadge = futureFormatsPanel.querySelector('.pending-badge');
-      if (pendingBadge) {
-        pendingBadge.textContent = 'Active';
-        pendingBadge.className = 'format-pill-ok';
-      }
-    }
-
-    // 1. Activate Markdown card & preview toggle
-    if (markdownStageCard) {
-      const topRow = markdownStageCard.querySelector('.future-card-top');
-      selectMdBtn = document.createElement('button');
-      selectMdBtn.type = 'button';
-      selectMdBtn.id = 'selectMdBtn';
-      selectMdBtn.className = 'btn sm';
-      selectMdBtn.setAttribute('aria-pressed', 'false');
-      selectMdBtn.textContent = 'Use Markdown (.md)';
-      selectMdBtn.addEventListener('click', () => {
-        selectLang('md', true);
-        if (langHint) langHint.textContent = 'Markdown (.md) selected.';
-      });
-      if (topRow) topRow.appendChild(selectMdBtn);
-
-      if (mdPreviewToggle) {
-        mdPreviewToggle.disabled = false;
-        mdPreviewToggle.textContent = 'Show Preview';
-        mdPreviewToggle.setAttribute('aria-label', 'Toggle safe Markdown preview');
-        mdPreviewToggle.setAttribute('aria-expanded', 'false');
-
-        mdPreviewPane = document.createElement('div');
-        mdPreviewPane.id = 'mdPreviewPane';
-        mdPreviewPane.hidden = true;
-        mdPreviewPane.setAttribute('aria-label', 'Markdown read-only preview');
-        mdPreviewPane.style.marginTop = '8px';
-        mdPreviewPane.style.padding = '12px 14px';
-        mdPreviewPane.style.borderRadius = '10px';
-        mdPreviewPane.style.border = '1px solid var(--line)';
-        mdPreviewPane.style.background = '#FFFFFF';
-        mdPreviewPane.style.maxHeight = '280px';
-        mdPreviewPane.style.overflow = 'auto';
-        mdPreviewPane.style.fontSize = '0.9rem';
-        mdPreviewPane.style.lineHeight = '1.55';
-        markdownStageCard.appendChild(mdPreviewPane);
-
-        mdPreviewToggle.addEventListener('click', () => {
-          mdPreviewVisible = !mdPreviewVisible;
-          mdPreviewPane.hidden = !mdPreviewVisible;
-          mdPreviewToggle.textContent = mdPreviewVisible ? 'Hide Preview' : 'Show Preview';
-          mdPreviewToggle.setAttribute('aria-expanded', String(mdPreviewVisible));
-          if (mdPreviewVisible) {
-            renderMarkdownPreview();
-          }
-        });
-      }
-    }
-
-    // 2. Activate Custom Format card, extension input & quick chips
-    if (customFormatPanel) {
-      const topRow = customFormatPanel.querySelector('.future-card-top');
-      selectCustomBtn = document.createElement('button');
-      selectCustomBtn.type = 'button';
-      selectCustomBtn.id = 'selectCustomBtn';
-      selectCustomBtn.className = 'btn sm';
-      selectCustomBtn.setAttribute('aria-pressed', 'false');
-      selectCustomBtn.textContent = 'Use Custom Format';
-      selectCustomBtn.addEventListener('click', () => {
-        selectLang('custom', true, customExtInput ? customExtInput.value : customExt);
-        if (langHint) {
-          langHint.textContent = isValidCustomExt(customExt)
-            ? 'Custom format (.' + customExt + ') selected.'
-            : 'Custom format selected. Enter an extension like json, csv, sql or py.';
-        }
-        if (customExtInput && !isValidCustomExt(customExt)) {
-          customExtInput.focus();
-        }
-      });
-      if (topRow) topRow.appendChild(selectCustomBtn);
-
-      if (customExtInput) {
-        customExtInput.disabled = false;
-        customExtInput.style.color = 'var(--tx)';
-        const rowWrap = customExtInput.closest('.custom-ext-row');
-        if (rowWrap) rowWrap.style.background = '#FFFFFF';
-
-        customExtInput.addEventListener('input', () => {
-          const pos = customExtInput.selectionStart || 0;
-          const rawBefore = customExtInput.value.slice(0, pos);
-          const cleanedBefore = cleanCustomExt(rawBefore);
-          const cleaned = cleanCustomExt(customExtInput.value);
-
-          if (cleaned !== customExtInput.value) {
-            customExtInput.value = cleaned;
-            const nextPos = Math.min(cleanedBefore.length, cleaned.length);
-            try {
-              customExtInput.setSelectionRange(nextPos, nextPos);
-            } catch (err) {
-              // Ignore selection restore failure
-            }
-          }
-
-          customExt = cleaned;
-          selectLang('custom', true, cleaned);
-          if (langHint) {
-            langHint.textContent = isValidCustomExt(cleaned)
-              ? 'Custom format (.' + cleaned + ') selected.'
-              : 'Enter a valid custom extension (letters, numbers, hyphen or underscore).';
-          }
-        });
-      }
-
-      if (customExtExamples) {
-        const chips = customExtExamples.querySelectorAll('.mini-chip');
-        chips.forEach((chip) => {
-          const ext = cleanCustomExt(chip.textContent);
-          if (!ext) return;
-          chip.setAttribute('role', 'button');
-          chip.setAttribute('tabindex', '0');
-          chip.style.cursor = 'pointer';
-          chip.style.color = 'var(--tx-body)';
-
-          const pickChip = () => {
-            selectLang('custom', true, ext);
-            if (langHint) langHint.textContent = 'Custom format (.' + ext + ') selected.';
-          };
-
-          chip.addEventListener('click', pickChip);
-          chip.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              pickChip();
-            }
-          });
-        });
-      }
-    }
-
-    syncFormatVisuals();
+  if (mdPreviewToggle && mdPreviewPane) {
+    mdPreviewToggle.addEventListener('click', () => {
+      mdPreviewVisible = !mdPreviewVisible;
+      mdPreviewPane.hidden = !mdPreviewVisible;
+      mdPreviewToggle.textContent = mdPreviewVisible ? 'Hide Preview' : 'Show Preview';
+      mdPreviewToggle.setAttribute('aria-expanded', String(mdPreviewVisible));
+      if (mdPreviewVisible) renderMarkdownPreview();
+    });
   }
 
   /* ==========================================================================
-     11. EXISTING FORMAT RADIOS & FILENAME INPUT HANDLERS
-     ========================================================================== */
-  radios.forEach((r) => {
-    r.addEventListener('change', () => {
-      if (!r.checked) return;
-      selectLang(r.value, true);
-      if (langHint) langHint.textContent = LANGS[r.value].label + ' selected.';
-    });
-  });
-
-  // Preserve cursor position when stripping disallowed filename characters (Audit J6)
-  fname.addEventListener('input', () => {
-    const start = fname.selectionStart || 0;
-    const rawBefore = fname.value.slice(0, start);
-    const cleanedBefore = rawBefore.replace(BAD_FILENAME_CHARS, '');
-    const cleaned = fname.value.replace(BAD_FILENAME_CHARS, '');
-
-    if (cleaned !== fname.value) {
-      fname.value = cleaned;
-      const newPos = Math.min(cleanedBefore.length, cleaned.length);
-      try {
-        fname.setSelectionRange(newPos, newPos);
-      } catch (err) {
-        // Ignore cursor restoration error
-      }
-    }
-
-    autoSuggest();
-    refresh();
-  });
-
-  // Always tidy filename cleanly on blur after letting typed extension suggest format (Audit J5)
-  fname.addEventListener('blur', () => {
-    autoSuggest();
-    fname.value = cleanName(fname.value);
-    refresh();
-  });
-
-  /* ==========================================================================
-     12. STEP 01 ACTIONS: OPEN EDITOR & PASTE CODE
+     10. PRIMARY ACTIONS: START EDITING & PASTE CODE
      ========================================================================== */
   function openEditor() {
     reveal();
-    scrollToElement(step2);
-    code.focus({ preventScroll: true });
+    requestAnimationFrame(() => {
+      scrollToElement(step2);
+      try {
+        code.focus({ preventScroll: true });
+      } catch (err) {
+        code.focus();
+      }
+    });
   }
 
   function clipboardMessage(err) {
-    if (!window.isSecureContext) {
-      return 'Clipboard needs a secure page (HTTPS or localhost). Tap Start Editing to paste manually.';
-    }
-    if (err && err.name === 'NotAllowedError') {
-      return 'Clipboard permission was denied. Allow it in site settings, or tap Start Editing to paste manually.';
-    }
-    return 'Clipboard access unavailable. Tap Start Editing to paste manually.';
+    if (!window.isSecureContext) return 'Clipboard needs HTTPS or localhost. Tap Start Editing to paste manually.';
+    if (err && err.name === 'NotAllowedError') return 'Clipboard permission denied. Tap Start Editing to paste manually.';
+    return 'Clipboard unavailable. Tap Start Editing to paste manually.';
   }
 
   async function pasteFromClipboard() {
@@ -1207,7 +1036,7 @@
     }
 
     pasteBtn.classList.add('busy');
-    if (pasteLbl) pasteLbl.textContent = 'Reading clipboard…';
+    if (pasteLbl) pasteLbl.textContent = 'Reading…';
 
     let text;
     try {
@@ -1220,19 +1049,11 @@
       if (pasteLbl) pasteLbl.textContent = 'Paste Code';
     }
 
-    if (!text) {
-      toast('Clipboard is empty. Copy your code first.', 'warn');
-      return;
-    }
-
-    // Handle whitespace-only clipboard clearly (Audit J10)
-    if (!text.trim()) {
-      toast('Clipboard contains only whitespace. Copy some code or text first.', 'warn');
-      return;
-    }
+    if (!text) return toast('Clipboard is empty.', 'warn');
+    if (!text.trim()) return toast('Clipboard contains only whitespace.', 'warn');
 
     if (code.value.length) {
-      const ok = await confirmBox('Replace existing code?', 'The editor already has content. Pasting will replace it (you can still Undo).');
+      const ok = await confirmBox('Replace existing code?', 'Pasting will replace the current code (you can still Undo).');
       if (!ok) return;
     }
 
@@ -1243,36 +1064,27 @@
 
     const lines = countLines(text);
     const bytes = utf8ByteLength(text);
-
-    // Single combined toast with accurate UTF-8 byte size (Audit J3)
     if (bytes > BIG_BYTES) {
-      toast(
-        'Code pasted (' + lines.toLocaleString() + ' lines, ' + fmtSize(bytes) + '). Large files may feel slower.',
-        'warn'
-      );
+      toast('Pasted ' + lines.toLocaleString() + ' lines (' + fmtSize(bytes) + '). Large files may feel slower.', 'warn');
     } else {
-      toast('Code pasted! ' + lines.toLocaleString() + ' lines (' + fmtSize(bytes) + ').', 'ok');
+      toast('Pasted ' + lines.toLocaleString() + ' lines (' + fmtSize(bytes) + ').', 'ok');
     }
 
-    scrollToElement(step2);
+    requestAnimationFrame(() => scrollToElement(step2));
   }
 
-  if (pasteBtn) pasteBtn.addEventListener('click', pasteFromClipboard);
   if (openBtn) openBtn.addEventListener('click', openEditor);
+  if (pasteBtn) pasteBtn.addEventListener('click', pasteFromClipboard);
 
   /* ==========================================================================
-     13. EDITOR TOOLBAR CONTROLS
+     11. TOOLBAR CONTROLS
      ========================================================================== */
   if (selBtn) {
     selBtn.addEventListener('click', () => {
       if (!code.value) return toast('Editor is empty.', 'err');
       code.focus();
       code.select();
-      try {
-        code.setSelectionRange(0, code.value.length); // Required on iOS/Android
-      } catch (err) {
-        // Ignore if unsupported
-      }
+      try { code.setSelectionRange(0, code.value.length); } catch (err) {}
     });
   }
 
@@ -1282,35 +1094,21 @@
       try {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
           await navigator.clipboard.writeText(code.value);
-          toast('Code copied to clipboard.', 'ok');
+          toast('Code copied.', 'ok');
           return;
         }
-        throw new Error('Clipboard write unavailable');
+        throw new Error('Unavailable');
       } catch (err) {
-        // Fallback copy that restores user selection & scroll position (Audit J11)
-        const prevStart = code.selectionStart;
-        const prevEnd = code.selectionEnd;
-        const prevTop = code.scrollTop;
-        const prevLeft = code.scrollLeft;
-
+        const s = code.selectionStart, e = code.selectionEnd;
+        const top = code.scrollTop, left = code.scrollLeft;
         code.focus();
         code.select();
         let ok = false;
-        try {
-          ok = typeof document.execCommand === 'function' && document.execCommand('copy');
-        } catch (e) {
-          ok = false;
-        }
-
-        try {
-          code.setSelectionRange(prevStart, prevEnd);
-        } catch (e) {
-          // Ignore restore errors
-        }
-        code.scrollTop = prevTop;
-        code.scrollLeft = prevLeft;
-
-        toast(ok ? 'Code copied to clipboard.' : 'Copy failed. Use Select All, then copy manually.', ok ? 'ok' : 'err');
+        try { ok = typeof document.execCommand === 'function' && document.execCommand('copy'); } catch (ex) {}
+        try { code.setSelectionRange(s, e); } catch (ex) {}
+        code.scrollTop = top;
+        code.scrollLeft = left;
+        toast(ok ? 'Code copied.' : 'Copy failed. Use Select All.', ok ? 'ok' : 'err');
       }
     });
   }
@@ -1321,42 +1119,32 @@
   if (clearBtn) {
     clearBtn.addEventListener('click', async () => {
       if (!code.value) return toast('Editor is already empty.', 'info');
-      const ok = await confirmBox('Clear all code?', 'This removes all content from the editor. You can press Undo to restore it.');
+      const ok = await confirmBox('Clear all code?', 'You can tap Undo to restore it.');
       if (!ok) return;
 
       setCode('', true);
-
-      // Reset stale auto-suggested hint if user didn't explicitly pick a format (Audit J12)
       if (!userPicked && !detectExtFromName(fname.value)) {
         lang = '';
         syncFormatVisuals();
-        if (langHint) {
-          langHint.textContent = 'Pick a format above. Your filename extension or pasted code can suggest one automatically.';
-        }
         refresh();
       }
-      toast('Editor cleared. Tap Undo if you want it back.', 'ok');
+      toast('Editor cleared.', 'ok');
     });
   }
 
   /* ==========================================================================
-     14. LOCAL FILE DOWNLOAD (SECURITY HARDENED — Audit S2 & J8)
+     12. LOCAL FILE DOWNLOAD
      ========================================================================== */
   function download() {
     if (locked) return;
     const p = problem();
-    if (p) {
-      toast(p, 'err');
-      return;
-    }
+    if (p) return toast(p, 'err');
 
     locked = true;
     refresh();
 
     const name = finalName();
     try {
-      // Use application/octet-stream so fallback WebViews never execute untrusted HTML/JS
-      // inline in this origin, while a.download preserves the exact extension & plain text content.
       const blob = new Blob([code.value], { type: 'application/octet-stream' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1372,9 +1160,9 @@
         URL.revokeObjectURL(url);
       }, BLOB_REVOKE_MS);
 
-      toast('Download started: ' + name, 'ok');
+      toast('Downloading: ' + name, 'ok');
     } catch (err) {
-      toast('Download failed. Try again or use Copy instead.', 'err');
+      toast('Download failed. Try Copy instead.', 'err');
     }
 
     setTimeout(() => {
@@ -1386,18 +1174,57 @@
   dlBtn.addEventListener('click', download);
 
   /* ==========================================================================
-     15. FORWARD-COMPATIBLE PWA HOOKS (INSTALL & SAFE SERVICE WORKER UPDATES)
-         Active automatically once manifest.webmanifest and sw.js are deployed.
+     13. DARK / LIGHT THEME TOGGLE
+     ========================================================================== */
+  function initThemeToggle() {
+    if (!themeToggleBtn) return;
+
+    const THEME_KEY = 'cc_theme';
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+
+    function readSavedTheme() {
+      try {
+        const val = localStorage.getItem(THEME_KEY);
+        return val === 'dark' || val === 'light' ? val : '';
+      } catch (err) {
+        return '';
+      }
+    }
+
+    function applyTheme(mode, persist) {
+      const isDark = mode === 'dark';
+      document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+      themeToggleBtn.setAttribute('aria-pressed', String(isDark));
+      themeToggleBtn.setAttribute('aria-label', isDark ? 'Switch to light theme' : 'Switch to dark theme');
+      if (themeBtnLbl) themeBtnLbl.textContent = isDark ? 'Light' : 'Dark';
+      if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0B1120' : '#4F46E5');
+
+      if (persist) {
+        try {
+          localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+        } catch (err) {}
+      }
+    }
+
+    const saved = readSavedTheme();
+    const systemDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    applyTheme(saved || (systemDark ? 'dark' : 'light'), false);
+
+    themeToggleBtn.addEventListener('click', () => {
+      const currentDark = document.documentElement.dataset.theme === 'dark';
+      applyTheme(currentDark ? 'light' : 'dark', true);
+    });
+  }
+
+  /* ==========================================================================
+     14. PWA INSTALL & SAFE SERVICE WORKER UPDATE HOOKS
      ========================================================================== */
   function showSwUpdateBanner(worker) {
     waitingWorker = worker;
-    if (swUpdateBanner) {
-      swUpdateBanner.hidden = false;
-    }
+    if (swUpdateBanner) swUpdateBanner.hidden = false;
   }
 
   function initPwaHooks() {
-    // 1. Install App button hook (Chromium/Edge/Android beforeinstallprompt)
     if (installAppBtn) {
       window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
@@ -1411,11 +1238,9 @@
         try {
           deferredInstallPrompt.prompt();
           const choice = await deferredInstallPrompt.userChoice;
-          if (choice && choice.outcome === 'accepted') {
-            toast('Installing Code Compiler…', 'ok');
-          }
+          if (choice && choice.outcome === 'accepted') toast('Installing Code Compiler…', 'ok');
         } catch (err) {
-          toast('Installation prompt could not be opened.', 'warn');
+          toast('Could not open install prompt.', 'warn');
         } finally {
           deferredInstallPrompt = null;
           installAppBtn.disabled = false;
@@ -1430,7 +1255,6 @@
       });
     }
 
-    // 2. Safe Service Worker registration & non-destructive update flow
     const isSecureHost =
       window.location.protocol === 'https:' ||
       window.location.hostname === 'localhost' ||
@@ -1442,10 +1266,7 @@
       swReloadBtn.addEventListener('click', async () => {
         if (!waitingWorker) return;
         if (code.value.trim()) {
-          const ok = await confirmBox(
-            'Update & reload app?',
-            'You have content in the editor. Copy or download it first so nothing is lost during the reload.'
-          );
+          const ok = await confirmBox('Update & reload?', 'Copy or download your code first so nothing is lost.');
           if (!ok) return;
         }
         swReloadBtn.disabled = true;
@@ -1476,16 +1297,15 @@
             });
           });
         })
-        .catch(() => {
-          // Safe silent fail while sw.js is still pending creation in the next step
-        });
+        .catch(() => {});
     });
   }
 
   /* ==========================================================================
-     16. INITIALIZATION
+     15. INIT
      ========================================================================== */
-  activateAdditionalFormatsUI();
+  initThemeToggle();
+  syncFormatVisuals();
   updateHistoryButtons();
   initPwaHooks();
   onInput();
