@@ -9,7 +9,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'code-compiler-shell-';
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 
 const SCOPE_URL = self.registration.scope;

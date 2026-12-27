@@ -7,11 +7,11 @@
 
   <!--
     DEPLOYMENT & BRANDING REFERENCES
-    - Official Logo : https://ik.imagekit.io/kdtvm0r78/imagebox-uploads/102086-amp_uJPnGbZ-5.jpg
+    - App Icon      : ./icons/icon-192.png (PNG icon set in ./icons/)
     - Manifest Path : ./manifest.webmanifest
     - Script Path   : ./script.js
   -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://ik.imagekit.io data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">
 
   <title>Code Compiler</title>
   <meta name="description" content="Lightweight browser-based code editor and file exporter for HTML, CSS, JavaScript, Markdown, Plain Text and custom formats.">
@@ -20,8 +20,10 @@
   <meta name="theme-color" content="#4F46E5">
   <meta name="color-scheme" content="light dark">
 
-  <link rel="icon" href="https://ik.imagekit.io/kdtvm0r78/imagebox-uploads/102086-amp_uJPnGbZ-5.jpg">
-  <link rel="apple-touch-icon" href="https://ik.imagekit.io/kdtvm0r78/imagebox-uploads/102086-amp_uJPnGbZ-5.jpg">
+  <link rel="icon" type="image/png" sizes="48x48" href="./icons/icon-48.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
 
   <style>
@@ -950,12 +952,11 @@
       <a class="brand" href="#top" aria-label="Code Compiler">
         <span class="brand-logo">
           <img
-            src="https://ik.imagekit.io/kdtvm0r78/imagebox-uploads/102086-amp_uJPnGbZ-5.jpg"
+            src="./icons/icon-192.png"
             alt="Code Compiler logo"
             width="34"
             height="34"
             decoding="async"
-            referrerpolicy="no-referrer"
           >
         </span>
         <h1 class="brand-name">Code Compiler</h1>

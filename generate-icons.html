@@ -79,7 +79,7 @@
   <!--
     ONE-TIME DEVELOPER UTILITY (Do NOT need to deploy this file to GitHub Pages).
     Open this file in your browser, load your official logo, download the PNGs,
-    and upload them into your repo's /Amp_tool/icons/ folder.
+    and upload them into your repo's /icons/ folder (next to index.html).
   -->
   <div class="wrap">
     <section class="card">
@@ -90,7 +90,7 @@
       </p>
       <div class="note">
         <strong>Step 1:</strong> Click <em>Load Official Logo URL</em> (or choose your saved logo file if browser CORS blocks remote canvas export).<br>
-        <strong>Step 2:</strong> Download all generated PNGs and place them inside your GitHub repo's <code>/Amp_tool/icons/</code> folder.
+        <strong>Step 2:</strong> Download all generated PNGs and place them inside your repo's <code>icons/</code> folder (next to <code>index.html</code>).
       </div>
 
       <div class="controls">
@@ -160,15 +160,30 @@
           ctx.imageSmoothingQuality = 'high';
 
           if (spec.maskable) {
-            // Fill background and draw logo inside 80% safe-zone circle for Android maskable icons
+            // Fill background and draw logo inside 80% safe-zone circle for Android maskable icons.
+            // Clip the logo's rounded tile (trimming its thin white outer margin) so no white
+            // corners appear on top of the maskable background.
             ctx.fillStyle = maskBg.value || '#4F46E5';
             ctx.fillRect(0, 0, spec.size, spec.size);
             const pad = Math.round(spec.size * 0.12);
             const box = spec.size - pad * 2;
-            const scale = Math.min(box / img.naturalWidth, box / img.naturalHeight);
-            const dw = img.naturalWidth * scale;
-            const dh = img.naturalHeight * scale;
-            ctx.drawImage(img, (spec.size - dw) / 2, (spec.size - dh) / 2, dw, dh);
+            const inset = Math.max(1, Math.round(box * 0.005));
+            const radius = Math.floor(box * 0.2308);
+            const x = pad + inset;
+            const y = pad + inset;
+            const w = box - inset * 2;
+            const h = box - inset * 2;
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.arcTo(x + w, y, x + w, y + h, radius);
+            ctx.arcTo(x + w, y + h, x, y + h, radius);
+            ctx.arcTo(x, y + h, x, y, radius);
+            ctx.arcTo(x, y, x + w, y, radius);
+            ctx.closePath();
+            ctx.clip();
+            ctx.drawImage(img, pad, pad, box, box);
+            ctx.restore();
           } else {
             // Center-crop cover so original aspect ratio is preserved without distortion
             const scale = Math.max(spec.size / img.naturalWidth, spec.size / img.naturalHeight);
@@ -214,7 +229,7 @@
           downloadAllBtn.disabled = false;
           statusEl.textContent =
             'Ready! Source dimensions: ' + img.naturalWidth + '×' + img.naturalHeight +
-            ' px. Download icons and upload them to /Amp_tool/icons/.';
+            ' px. Download icons and upload them to the icons/ folder next to index.html.';
         } catch (err) {
           downloadAllBtn.disabled = true;
           statusEl.textContent =
