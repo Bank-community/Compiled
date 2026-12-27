@@ -1,0 +1,276 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Code Compiler — Local PWA Icon Generator</title>
+  <style>
+    :root {
+      --bg: #F8FAFC;
+      --card: #FFFFFF;
+      --line: #E2E8F0;
+      --tx: #0F172A;
+      --mut: #64748B;
+      --ac: #4F46E5;
+      --ac-deep: #4338CA;
+      --ok: #15803D;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      background: var(--bg);
+      color: var(--tx);
+      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    .wrap { max-width: 860px; margin: 0 auto; display: grid; gap: 18px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.35rem; }
+    h2 { margin: 0 0 10px; font-size: 1.05rem; }
+    p { margin: 6px 0; color: var(--mut); }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-height: 44px; padding: 0 16px; border-radius: 10px;
+      border: 1px solid var(--line); background: #fff; color: var(--tx);
+      font-weight: 600; cursor: pointer; text-decoration: none;
+    }
+    .btn.primary { background: var(--ac); border-color: var(--ac); color: #fff; }
+    .btn.primary:hover { background: var(--ac-deep); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    label.field { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 0.9rem; }
+    input[type="color"] { width: 40px; height: 36px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+    #status { margin-top: 12px; font-weight: 600; color: var(--ac-deep); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .item {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+      background: #F8FAFC;
+      display: grid;
+      gap: 8px;
+      justify-items: center;
+    }
+    .item img {
+      width: 64px; height: 64px; object-fit: contain;
+      border-radius: 12px; border: 1px solid var(--line); background: #fff;
+    }
+    .item code { font-size: 0.78rem; color: var(--tx); word-break: break-all; }
+    .note {
+      padding: 12px 14px; border-radius: 10px; background: #EEF2FF;
+      border: 1px solid rgba(79, 70, 229, 0.2); color: #312E81; font-size: 0.88rem;
+    }
+  </style>
+</head>
+<body>
+  <!--
+    ONE-TIME DEVELOPER UTILITY (Do NOT need to deploy this file to GitHub Pages).
+    Open this file in your browser, load your official logo, download the PNGs,
+    and upload them into your repo's /Amp_tool/icons/ folder.
+  -->
+  <div class="wrap">
+    <section class="card">
+      <h1>Code Compiler — Local PWA Icon Generator</h1>
+      <p>
+        Generates all required PNG icon sizes (<code>48</code> to <code>512</code>, Android <code>maskable</code> icons,
+        and <code>apple-touch-icon.png</code>) locally in your browser from your official logo.
+      </p>
+      <div class="note">
+        <strong>Step 1:</strong> Click <em>Load Official Logo URL</em> (or choose your saved logo file if browser CORS blocks remote canvas export).<br>
+        <strong>Step 2:</strong> Download all generated PNGs and place them inside your GitHub repo's <code>/Amp_tool/icons/</code> folder.
+      </div>
+
+      <div class="controls">
+        <button type="button" id="loadUrlBtn" class="btn primary">Load Official Logo URL</button>
+        <label class="btn" for="fileInput">Choose Local Logo Image</label>
+        <input id="fileInput" type="file" accept="image/*" hidden>
+        <label class="field" for="maskBg">
+          Maskable Padding BG:
+          <input id="maskBg" type="color" value="#4F46E5">
+        </label>
+        <button type="button" id="downloadAllBtn" class="btn" disabled>Download All Icons</button>
+      </div>
+      <div id="status" role="status" aria-live="polite">Waiting for logo image…</div>
+    </section>
+
+    <section class="card">
+      <h2>Generated Icon Assets (13 PNG Files)</h2>
+      <div id="grid" class="grid"></div>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const OFFICIAL_LOGO_URL = 'https://ik.imagekit.io/kdtvm0r78/imagebox-uploads/102086-amp_uJPnGbZ-5.jpg';
+
+      const SPECS = [
+        { name: 'icon-48.png', size: 48, maskable: false },
+        { name: 'icon-72.png', size: 72, maskable: false },
+        { name: 'icon-96.png', size: 96, maskable: false },
+        { name: 'icon-128.png', size: 128, maskable: false },
+        { name: 'icon-144.png', size: 144, maskable: false },
+        { name: 'icon-152.png', size: 152, maskable: false },
+        { name: 'apple-touch-icon.png', size: 180, maskable: false },
+        { name: 'icon-192.png', size: 192, maskable: false },
+        { name: 'icon-256.png', size: 256, maskable: false },
+        { name: 'icon-384.png', size: 384, maskable: false },
+        { name: 'icon-512.png', size: 512, maskable: false },
+        { name: 'icon-maskable-192.png', size: 192, maskable: true },
+        { name: 'icon-maskable-512.png', size: 512, maskable: true }
+      ];
+
+      const loadUrlBtn = document.getElementById('loadUrlBtn');
+      const fileInput = document.getElementById('fileInput');
+      const maskBg = document.getElementById('maskBg');
+      const downloadAllBtn = document.getElementById('downloadAllBtn');
+      const statusEl = document.getElementById('status');
+      const grid = document.getElementById('grid');
+
+      let loadedImage = null;
+      let generated = [];
+
+      function clearGenerated() {
+        generated.forEach((g) => URL.revokeObjectURL(g.url));
+        generated = [];
+        grid.textContent = '';
+      }
+
+      function drawSpec(img, spec) {
+        return new Promise((resolve, reject) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = spec.size;
+          canvas.height = spec.size;
+          const ctx = canvas.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+
+          if (spec.maskable) {
+            // Fill background and draw logo inside 80% safe-zone circle for Android maskable icons
+            ctx.fillStyle = maskBg.value || '#4F46E5';
+            ctx.fillRect(0, 0, spec.size, spec.size);
+            const pad = Math.round(spec.size * 0.12);
+            const box = spec.size - pad * 2;
+            const scale = Math.min(box / img.naturalWidth, box / img.naturalHeight);
+            const dw = img.naturalWidth * scale;
+            const dh = img.naturalHeight * scale;
+            ctx.drawImage(img, (spec.size - dw) / 2, (spec.size - dh) / 2, dw, dh);
+          } else {
+            // Center-crop cover so original aspect ratio is preserved without distortion
+            const scale = Math.max(spec.size / img.naturalWidth, spec.size / img.naturalHeight);
+            const dw = img.naturalWidth * scale;
+            const dh = img.naturalHeight * scale;
+            ctx.drawImage(img, (spec.size - dw) / 2, (spec.size - dh) / 2, dw, dh);
+          }
+
+          canvas.toBlob((blob) => {
+            if (!blob) return reject(new Error('Canvas export blocked by CORS.'));
+            resolve({ name: spec.name, size: spec.size, maskable: spec.maskable, url: URL.createObjectURL(blob) });
+          }, 'image/png');
+        });
+      }
+
+      async function buildAll(img) {
+        clearGenerated();
+        statusEl.textContent = 'Generating PNG icon assets…';
+        try {
+          for (const spec of SPECS) {
+            const item = await drawSpec(img, spec);
+            generated.push(item);
+
+            const card = document.createElement('div');
+            card.className = 'item';
+
+            const preview = document.createElement('img');
+            preview.src = item.url;
+            preview.alt = item.name;
+
+            const nameEl = document.createElement('code');
+            nameEl.textContent = item.name;
+
+            const dl = document.createElement('a');
+            dl.className = 'btn';
+            dl.href = item.url;
+            dl.download = item.name;
+            dl.textContent = item.size + '×' + item.size;
+
+            card.append(preview, nameEl, dl);
+            grid.appendChild(card);
+          }
+          downloadAllBtn.disabled = false;
+          statusEl.textContent =
+            'Ready! Source dimensions: ' + img.naturalWidth + '×' + img.naturalHeight +
+            ' px. Download icons and upload them to /Amp_tool/icons/.';
+        } catch (err) {
+          downloadAllBtn.disabled = true;
+          statusEl.textContent =
+            'Remote URL export was blocked by CORS. Save the logo image to your device and click "Choose Local Logo Image".';
+        }
+      }
+
+      loadUrlBtn.addEventListener('click', () => {
+        statusEl.textContent = 'Loading official logo URL…';
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          loadedImage = img;
+          buildAll(img);
+        };
+        img.onerror = () => {
+          statusEl.textContent =
+            'Could not load remote URL with CORS. Please download the logo image and use "Choose Local Logo Image".';
+        };
+        img.src = OFFICIAL_LOGO_URL;
+      });
+
+      fileInput.addEventListener('change', () => {
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) return;
+        const objUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(objUrl);
+          loadedImage = img;
+          buildAll(img);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objUrl);
+          statusEl.textContent = 'Invalid image file selected.';
+        };
+        img.src = objUrl;
+      });
+
+      maskBg.addEventListener('change', () => {
+        if (loadedImage) buildAll(loadedImage);
+      });
+
+      downloadAllBtn.addEventListener('click', () => {
+        generated.forEach((item, idx) => {
+          setTimeout(() => {
+            const a = document.createElement('a');
+            a.href = item.url;
+            a.download = item.name;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+          }, idx * 220);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

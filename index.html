@@ -1,0 +1,1218 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <!--
+    DEPLOYMENT & BRANDING REFERENCES
+    - Official Logo : https://ik.imagekit.io/kdtvm0r78/imagebox-uploads/102086-amp_uJPnGbZ-5.jpg
+    - Manifest Path : ./manifest.webmanifest
+    - Script Path   : ./script.js
+  -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://ik.imagekit.io data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">
+
+  <title>Code Compiler</title>
+  <meta name="description" content="Lightweight browser-based code editor and file exporter for HTML, CSS, JavaScript, Markdown, Plain Text and custom formats.">
+  <meta name="robots" content="index, follow">
+  <meta name="application-name" content="Code Compiler">
+  <meta name="theme-color" content="#4F46E5">
+  <meta name="color-scheme" content="light dark">
+
+  <link rel="icon" href="https://ik.imagekit.io/kdtvm0r78/imagebox-uploads/102086-amp_uJPnGbZ-5.jpg">
+  <link rel="apple-touch-icon" href="https://ik.imagekit.io/kdtvm0r78/imagebox-uploads/102086-amp_uJPnGbZ-5.jpg">
+  <link rel="manifest" href="./manifest.webmanifest">
+
+  <style>
+    /* ========================================================================
+       1. DESIGN TOKENS (LIGHT & DARK)
+       ======================================================================== */
+    :root {
+      --bg: #F8FAFC;
+      --bg-subtle: #F1F5F9;
+      --card: #FFFFFF;
+      --line: #E2E8F0;
+      --line-strong: #CBD5E1;
+
+      --tx: #0F172A;
+      --tx-body: #334155;
+      --mut: #64748B;
+
+      --ac: #4F46E5;
+      --ac-deep: #4338CA;
+      --ac-soft: #EEF2FF;
+      --ac-ring: rgba(79, 70, 229, 0.22);
+      --violet: #8B5CF6;
+
+      --ok: #15803D;
+      --err: #DC2626;
+      --err-bg: #FEF2F2;
+      --err-line: #FECACA;
+      --warn: #B45309;
+
+      /* Crisp dark-slate code editor surface (inspired by modern mobile IDEs) */
+      --ed-bg: #0F172A;
+      --ed-gutter: #1E293B;
+      --ed-gutter-tx: #64748B;
+      --ed-tx: #F1F5F9;
+      --ed-line: #1E293B;
+
+      --r-sm: 10px;
+      --r: 14px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.16);
+
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Roboto Mono", monospace;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0B1120;
+      --bg-subtle: #1E293B;
+      --card: #111827;
+      --line: #1E293B;
+      --line-strong: #334155;
+
+      --tx: #F8FAFC;
+      --tx-body: #CBD5E1;
+      --mut: #94A3B8;
+
+      --ac: #6366F1;
+      --ac-deep: #4F46E5;
+      --ac-soft: rgba(99, 102, 241, 0.18);
+      --ac-ring: rgba(99, 102, 241, 0.34);
+
+      --ok: #4ADE80;
+      --err: #F87171;
+      --err-bg: rgba(239, 68, 68, 0.14);
+      --err-line: rgba(239, 68, 68, 0.32);
+      --warn: #FBBF24;
+
+      --ed-bg: #090E1A;
+      --ed-gutter: #0F172A;
+      --ed-gutter-tx: #64748B;
+      --ed-tx: #F1F5F9;
+      --ed-line: #1E293B;
+
+      --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      color: var(--tx);
+      font-family: var(--sans);
+      font-size: 16px;
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+
+    button, input, textarea {
+      font: inherit;
+      color: inherit;
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--ac);
+      outline-offset: 2px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* ========================================================================
+       2. COMPACT HEADER
+       ======================================================================== */
+    .site-header {
+      background: var(--card);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .hdr-inner {
+      max-width: 920px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      text-decoration: none;
+      color: inherit;
+    }
+
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      flex: none;
+      border-radius: 9px;
+      overflow: hidden;
+      background: var(--ac);
+    }
+
+    .brand-logo img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .brand-name {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 750;
+      letter-spacing: -0.015em;
+      color: var(--tx);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hdr-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: none;
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--tx-body);
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }
+
+    .icon-btn:hover:not(:disabled) {
+      border-color: var(--ac);
+      background: var(--ac-soft);
+      color: var(--ac);
+    }
+
+    .hdr-btn-label {
+      display: none;
+    }
+
+    /* PWA Update Banner */
+    .update-banner {
+      max-width: 920px;
+      width: calc(100% - 24px);
+      margin: 10px auto 0;
+      padding: 8px 12px;
+      border-radius: var(--r-sm);
+      background: var(--ac-soft);
+      border: 1px solid rgba(79, 70, 229, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.85rem;
+    }
+
+    /* ========================================================================
+       3. MAIN CONTAINER (MINIMAL, NO NESTED BOXES)
+       ======================================================================== */
+    main {
+      width: 100%;
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 12px 12px 20px;
+      display: grid;
+      gap: 12px;
+    }
+
+    /* ========================================================================
+       4. STEP 01 — COMPACT FORMAT BAR + ACTIONS
+       ======================================================================== */
+    .launcher {
+      display: grid;
+      gap: 10px;
+    }
+
+    /* Single compact horizontal row: HTML | CSS | JS | TXT | More ▾ */
+    .fmt-bar-wrap {
+      position: relative;
+    }
+
+    .fmt-bar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+      gap: 6px;
+      align-items: stretch;
+    }
+
+    .lang {
+      position: relative;
+      cursor: pointer;
+    }
+
+    .lang input {
+      position: absolute;
+      opacity: 0;
+      inset: 0;
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .lc {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 0 6px;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      background: var(--card);
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--tx-body);
+      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }
+
+    .lang:hover .lc {
+      border-color: var(--ac);
+      color: var(--ac);
+    }
+
+    .lang input:checked + .lc {
+      border-color: var(--ac);
+      background: var(--ac);
+      color: #FFFFFF;
+    }
+
+    .lang input:focus-visible + .lc {
+      outline: 2px solid var(--ac);
+      outline-offset: 2px;
+    }
+
+    /* Compact "More ▾" button */
+    .more-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: 44px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: 1px solid var(--line-strong);
+      background: var(--card);
+      color: var(--tx-body);
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }
+
+    .more-btn:hover {
+      border-color: var(--ac);
+      color: var(--ac);
+    }
+
+    .more-btn.active {
+      border-color: var(--ac);
+      background: var(--ac);
+      color: #FFFFFF;
+    }
+
+    .more-btn svg {
+      transition: transform 0.15s ease;
+    }
+
+    .more-btn[aria-expanded="true"] svg {
+      transform: rotate(180deg);
+    }
+
+    /* Compact Dropdown Menu (Markdown & Custom) */
+    .fmt-menu {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 6px);
+      min-width: 200px;
+      padding: 6px;
+      border-radius: 12px;
+      border: 1px solid var(--line-strong);
+      background: var(--card);
+      box-shadow: var(--shadow-md);
+      z-index: 40;
+      display: grid;
+      gap: 4px;
+    }
+
+    .fmt-menu-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      min-height: 44px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--tx);
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .fmt-menu-item:hover {
+      background: var(--ac-soft);
+      color: var(--ac);
+    }
+
+    .fmt-menu-item[aria-checked="true"] {
+      background: var(--ac-soft);
+      color: var(--ac);
+    }
+
+    .fmt-menu-ext {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--mut);
+    }
+
+    .fmt-menu-item[aria-checked="true"] .fmt-menu-ext {
+      color: var(--ac);
+    }
+
+    /* Conditional Inline Bars (Hidden unless Custom or Markdown is active) */
+    .inline-ext-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .custom-ext-row {
+      flex: 1;
+      display: flex;
+      align-items: stretch;
+      border-radius: 10px;
+      border: 1px solid var(--ac);
+      background: var(--card);
+      overflow: hidden;
+    }
+
+    .custom-ext-dot {
+      display: grid;
+      place-items: center;
+      padding: 0 12px;
+      background: var(--ac-soft);
+      color: var(--ac);
+      font-family: var(--mono);
+      font-weight: 700;
+    }
+
+    .custom-ext-input {
+      flex: 1;
+      min-width: 0;
+      min-height: 44px;
+      padding: 0 10px;
+      border: 0;
+      background: transparent;
+      font-family: var(--mono);
+      font-size: 16px;
+      color: var(--tx);
+    }
+
+    .custom-ext-input:focus {
+      outline: 0;
+    }
+
+    .md-bar {
+      display: grid;
+      gap: 8px;
+    }
+
+    .md-bar-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 10px;
+      border-radius: 10px;
+      background: var(--ac-soft);
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--ac);
+    }
+
+    .md-preview-pane {
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      max-height: 240px;
+      overflow: auto;
+      font-size: 0.9rem;
+      line-height: 1.55;
+      color: var(--tx);
+    }
+
+    /* Primary & Secondary Actions */
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    /* ========================================================================
+       5. BUTTONS (44px+ TOUCH TARGETS)
+       ======================================================================== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 44px;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1px solid var(--line-strong);
+      background: var(--card);
+      color: var(--tx);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .btn:hover:not([aria-disabled="true"]):not(:disabled) {
+      border-color: var(--ac);
+      background: var(--ac-soft);
+      color: var(--ac);
+    }
+
+    .btn.primary {
+      background: linear-gradient(135deg, var(--ac), var(--ac-deep));
+      border-color: var(--ac);
+      color: #FFFFFF;
+    }
+
+    .btn.primary:hover:not([aria-disabled="true"]):not(:disabled) {
+      background: var(--ac-deep);
+      border-color: var(--ac-deep);
+      color: #FFFFFF;
+    }
+
+    .btn.outline {
+      background: var(--card);
+      border: 1.5px solid var(--ac);
+      color: var(--ac);
+    }
+
+    .btn.outline:hover:not([aria-disabled="true"]):not(:disabled) {
+      background: var(--ac-soft);
+    }
+
+    .btn.danger {
+      color: var(--err);
+      border-color: var(--err-line);
+    }
+
+    .btn.danger:hover:not([aria-disabled="true"]):not(:disabled) {
+      background: var(--err-bg);
+      border-color: var(--err);
+      color: var(--err);
+    }
+
+    .btn.big {
+      width: 100%;
+      min-height: 48px;
+      font-size: 0.95rem;
+    }
+
+    .btn.sm {
+      min-height: 44px;
+      padding: 0 10px;
+      font-size: 0.84rem;
+    }
+
+    .btn[aria-disabled="true"],
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .spin {
+      display: none;
+      width: 18px;
+      height: 18px;
+      border: 2px solid rgba(79, 70, 229, 0.28);
+      border-top-color: var(--ac);
+      border-radius: 50%;
+      animation: sp 0.7s linear infinite;
+    }
+
+    .btn.primary .spin {
+      border-color: rgba(255, 255, 255, 0.35);
+      border-top-color: #FFFFFF;
+    }
+
+    .busy .spin {
+      display: inline-block;
+    }
+
+    .busy .ico {
+      display: none;
+    }
+
+    @keyframes sp {
+      to { transform: rotate(360deg); }
+    }
+
+    /* ========================================================================
+       6. STEP 02 — STREAMLINED EDITOR WORKSPACE
+       ======================================================================== */
+    .workspace {
+      display: grid;
+      gap: 10px;
+    }
+
+    .fname-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .fname-ico {
+      position: absolute;
+      left: 12px;
+      color: var(--mut);
+      pointer-events: none;
+    }
+
+    #fname {
+      width: 100%;
+      min-height: 46px;
+      padding: 0 12px 0 38px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--line-strong);
+      font-size: 16px;
+      color: var(--tx);
+    }
+
+    #fname:focus {
+      border-color: var(--ac);
+      outline: 0;
+      box-shadow: 0 0 0 3px var(--ac-ring);
+    }
+
+    #fname::placeholder {
+      color: var(--mut);
+    }
+
+    /* Compact Single-Row Toolbar (Fits cleanly on 320px+ mobile) */
+    .tools {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tool-btn {
+      flex: 1;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--tx-body);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }
+
+    .tool-btn:hover:not([aria-disabled="true"]) {
+      border-color: var(--ac);
+      background: var(--ac-soft);
+      color: var(--ac);
+    }
+
+    .tool-btn.danger {
+      color: var(--err);
+    }
+
+    .tool-btn.danger:hover:not([aria-disabled="true"]) {
+      background: var(--err-bg);
+      border-color: var(--err);
+      color: var(--err);
+    }
+
+    .tool-btn[aria-disabled="true"] {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .tool-lbl {
+      display: none;
+    }
+
+    /* Spacious Code Editor (16px on mobile prevents iOS Safari auto-zoom) */
+    .editor-shell {
+      border-radius: 12px;
+      border: 1px solid var(--ed-line);
+      background: var(--ed-bg);
+      overflow: hidden;
+    }
+
+    .editor-shell:focus-within {
+      border-color: var(--ac);
+      box-shadow: 0 0 0 3px var(--ac-ring);
+    }
+
+    .editor {
+      --editor-fs: 16px;
+      --lh: 24px;
+      display: flex;
+      height: clamp(320px, 56vh, 580px);
+      background: var(--ed-bg);
+      overflow: hidden;
+    }
+
+    #gutter,
+    #code {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: var(--editor-fs);
+      line-height: var(--lh);
+      tab-size: 2;
+      -moz-tab-size: 2;
+    }
+
+    #gutter {
+      flex: none;
+      min-width: 3.2ch;
+      padding: 12px 8px 56px;
+      text-align: right;
+      color: var(--ed-gutter-tx);
+      background: var(--ed-gutter);
+      border-right: 1px solid rgba(148, 163, 184, 0.14);
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #code {
+      flex: 1;
+      min-width: 0;
+      padding: 12px;
+      border: 0;
+      outline: 0;
+      resize: none;
+      background: transparent;
+      white-space: pre;
+      overflow: auto;
+      color: var(--ed-tx);
+      caret-color: #818CF8;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    #code::placeholder {
+      color: #64748B;
+    }
+
+    /* Minimal Stats Row */
+    .stats {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 6px 4px 0;
+      color: var(--mut);
+      font-size: 0.78rem;
+    }
+
+    .stats-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 12px;
+    }
+
+    .stats b {
+      color: var(--tx);
+      font-family: var(--mono);
+    }
+
+    /* ========================================================================
+       7. STEP 03 — COMPACT DOWNLOAD BAR
+       ======================================================================== */
+    .export-bar {
+      display: grid;
+      gap: 8px;
+    }
+
+    .export-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px 12px;
+      padding: 0 2px;
+    }
+
+    .preview-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      font-size: 0.84rem;
+    }
+
+    .preview-inline code {
+      font-family: var(--mono);
+      font-weight: 700;
+      color: var(--tx);
+      overflow-wrap: anywhere;
+    }
+
+    .status {
+      margin: 0;
+      font-size: 0.82rem;
+      color: var(--mut);
+    }
+
+    .status.ready {
+      color: var(--ok);
+      font-weight: 600;
+    }
+
+    /* ========================================================================
+       8. MINIMAL FOOTER, TOAST & DIALOG
+       ======================================================================== */
+    footer {
+      margin-top: auto;
+      padding: 12px;
+      text-align: center;
+      color: var(--mut);
+      font-size: 0.76rem;
+    }
+
+    #toast {
+      position: fixed;
+      left: 50%;
+      bottom: max(18px, env(safe-area-inset-bottom, 18px));
+      transform: translate(-50%, 24px);
+      opacity: 0;
+      pointer-events: none;
+      max-width: min(440px, calc(100% - 24px));
+      padding: 11px 16px;
+      border-radius: 11px;
+      background: #0F172A;
+      color: #F8FAFC;
+      border-left: 4px solid var(--violet);
+      box-shadow: var(--shadow-md);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 60;
+      font-size: 0.88rem;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    #toast.ok { border-left-color: #22C55E; }
+    #toast.err { border-left-color: #EF4444; }
+    #toast.warn { border-left-color: #F59E0B; }
+
+    dialog {
+      max-width: 390px;
+      width: calc(100% - 28px);
+      padding: 20px;
+      border: 1px solid var(--line);
+      border-radius: var(--r);
+      background: var(--card);
+      color: var(--tx);
+      box-shadow: var(--shadow-md);
+    }
+
+    dialog::backdrop {
+      background: rgba(15, 23, 42, 0.52);
+    }
+
+    dialog h3 {
+      margin: 0 0 6px;
+      font-size: 1.02rem;
+    }
+
+    dialog p {
+      margin: 0 0 18px;
+      font-size: 0.9rem;
+      color: var(--tx-body);
+    }
+
+    dialog .row {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+
+    /* ========================================================================
+       9. RESPONSIVE BREAKPOINTS
+       ======================================================================== */
+    @media (min-width: 560px) {
+      .hdr-btn-label,
+      .tool-lbl {
+        display: inline;
+      }
+
+      .tool-btn {
+        flex: 0 1 auto;
+        padding: 0 12px;
+      }
+
+      .tool-btn.danger {
+        margin-left: auto;
+      }
+    }
+
+    @media (min-width: 768px) {
+      main {
+        padding: 18px 16px 28px;
+        gap: 14px;
+      }
+
+      .editor {
+        --editor-fs: 14px;
+        --lh: 22px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition: none !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+      }
+    }
+  </style>
+</head>
+<body id="top">
+
+  <!-- COMPACT HEADER -->
+  <header class="site-header">
+    <div class="hdr-inner">
+      <a class="brand" href="#top" aria-label="Code Compiler">
+        <span class="brand-logo">
+          <img
+            src="https://ik.imagekit.io/kdtvm0r78/imagebox-uploads/102086-amp_uJPnGbZ-5.jpg"
+            alt="Code Compiler logo"
+            width="34"
+            height="34"
+            decoding="async"
+            referrerpolicy="no-referrer"
+          >
+        </span>
+        <h1 class="brand-name">Code Compiler</h1>
+      </a>
+
+      <div class="hdr-actions">
+        <button type="button" id="installAppBtn" class="icon-btn" hidden aria-label="Install app">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+          </svg>
+          <span class="hdr-btn-label">Install</span>
+        </button>
+
+        <button type="button" id="themeToggleBtn" class="icon-btn" aria-pressed="false" aria-label="Toggle dark theme">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+          <span class="hdr-btn-label" id="themeBtnLbl">Dark</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- PWA UPDATE BANNER -->
+  <div id="swUpdateBanner" class="update-banner" role="status" aria-live="polite" hidden>
+    <span>Update available.</span>
+    <button type="button" id="swReloadBtn" class="btn sm primary">Update</button>
+  </div>
+
+  <main id="mainContent">
+
+    <!-- STEP 01: COMPACT FORMAT BAR + PRIMARY ACTIONS -->
+    <section class="launcher" id="step1" aria-label="Format and start">
+      <div class="fmt-bar-wrap">
+        <span class="sr-only" id="langLbl">Select file format</span>
+        <div class="fmt-bar" role="radiogroup" aria-labelledby="langLbl">
+          <label class="lang">
+            <input type="radio" name="lang" value="html">
+            <span class="lc">HTML</span>
+          </label>
+          <label class="lang">
+            <input type="radio" name="lang" value="css">
+            <span class="lc">CSS</span>
+          </label>
+          <label class="lang">
+            <input type="radio" name="lang" value="js">
+            <span class="lc">JS</span>
+          </label>
+          <label class="lang">
+            <input type="radio" name="lang" value="txt">
+            <span class="lc">TXT</span>
+          </label>
+
+          <!-- Compact More Dropdown Trigger (Markdown & Custom) -->
+          <button
+            type="button"
+            id="moreFmtBtn"
+            class="more-btn"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="moreFmtMenu"
+          >
+            <span id="moreFmtLbl">More</span>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Compact More Menu (Hidden until clicked) -->
+        <div id="moreFmtMenu" class="fmt-menu" role="menu" aria-label="Additional formats" hidden>
+          <button type="button" id="selectMdBtn" class="fmt-menu-item" role="menuitemradio" aria-checked="false" data-lang="md">
+            <span>Markdown</span>
+            <span class="fmt-menu-ext">.md</span>
+          </button>
+          <button type="button" id="selectCustomBtn" class="fmt-menu-item" role="menuitemradio" aria-checked="false" data-lang="custom">
+            <span>Custom</span>
+            <span class="fmt-menu-ext">.ext</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Conditional Custom Extension Input (Visible ONLY when Custom is selected) -->
+      <div id="customExtBar" class="inline-ext-bar" hidden>
+        <label class="sr-only" for="customExt">Custom file extension</label>
+        <div class="custom-ext-row">
+          <span class="custom-ext-dot" aria-hidden="true">.</span>
+          <input
+            id="customExt"
+            class="custom-ext-input"
+            type="text"
+            maxlength="16"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="Custom extension (e.g. json, py, csv, sql)"
+          >
+        </div>
+      </div>
+
+      <!-- Conditional Markdown Preview Bar (Visible ONLY when Markdown is selected) -->
+      <div id="mdPreviewBar" class="md-bar" hidden>
+        <div class="md-bar-top">
+          <span>Markdown (.md)</span>
+          <button type="button" id="mdPreviewToggle" class="btn sm" aria-expanded="false">Show Preview</button>
+        </div>
+        <div id="mdPreviewPane" class="md-preview-pane" aria-label="Markdown preview" hidden></div>
+      </div>
+
+      <!-- Screen-reader format announcement (keeps visual UI uncluttered) -->
+      <p class="sr-only" id="langHint" aria-live="polite"></p>
+
+      <!-- Primary Actions -->
+      <div class="actions">
+        <button type="button" id="openBtn" class="btn primary big">
+          <svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>
+          </svg>
+          <span>Start Editing</span>
+        </button>
+
+        <button type="button" id="pasteBtn" class="btn outline big">
+          <span class="spin" aria-hidden="true"></span>
+          <svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="8" y="2" width="8" height="4" rx="1"/>
+            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+          </svg>
+          <span id="pasteLbl">Paste Code</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- STEP 02: STREAMLINED EDITOR WORKSPACE -->
+    <section class="workspace" id="step2" aria-label="Code editor" hidden>
+      <!-- Filename Input -->
+      <div class="fname-wrap">
+        <label class="sr-only" for="fname">File Name</label>
+        <svg class="fname-ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <path d="M14 2v6h6"/>
+        </svg>
+        <input
+          id="fname"
+          type="text"
+          placeholder="File name (e.g. index)"
+          maxlength="100"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+        >
+      </div>
+
+      <!-- Compact Single-Row Toolbar -->
+      <div class="tools" role="toolbar" aria-label="Editor controls">
+        <button type="button" class="tool-btn" id="selBtn" aria-label="Select all" title="Select All">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <path d="M8 9h8M8 15h8"/>
+          </svg>
+          <span class="tool-lbl">Select All</span>
+        </button>
+
+        <button type="button" class="tool-btn" id="copyBtn" aria-label="Copy code" title="Copy">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="9" width="13" height="13" rx="2"/>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+          <span class="tool-lbl">Copy</span>
+        </button>
+
+        <button type="button" class="tool-btn" id="undoBtn" aria-label="Undo" title="Undo">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 7v6h6"/>
+            <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
+          </svg>
+          <span class="tool-lbl">Undo</span>
+        </button>
+
+        <button type="button" class="tool-btn" id="redoBtn" aria-label="Redo" title="Redo">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 7v6h-6"/>
+            <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/>
+          </svg>
+          <span class="tool-lbl">Redo</span>
+        </button>
+
+        <button type="button" class="tool-btn danger" id="clearBtn" aria-label="Clear code" title="Clear">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 6h18M8 6V4h8v2m-9 0 1 14a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2l1-14"/>
+          </svg>
+          <span class="tool-lbl">Clear</span>
+        </button>
+      </div>
+
+      <!-- Spacious Code Editor -->
+      <div class="editor-shell">
+        <div class="editor">
+          <pre id="gutter" aria-hidden="true">1</pre>
+          <textarea
+            id="code"
+            wrap="off"
+            spellcheck="false"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            aria-label="Code editor"
+            aria-describedby="editorKeyHint"
+            placeholder="Write or paste code here…"
+          ></textarea>
+        </div>
+      </div>
+
+      <!-- Minimal File Stats -->
+      <div class="stats" aria-live="off">
+        <div class="stats-items">
+          <span><b id="stLines">0</b> lines</span>
+          <span><b id="stChars">0</b> chars</span>
+          <span><b id="stSize">0 B</b></span>
+        </div>
+      </div>
+      <span class="sr-only" id="editorKeyHint">Tab inserts indentation. Press Escape then Tab to move focus out of the editor.</span>
+    </section>
+
+    <!-- STEP 03: COMPACT DOWNLOAD ACTION -->
+    <section class="export-bar" id="step3" aria-label="Download file" hidden>
+      <div class="export-meta">
+        <span class="preview-inline">
+          <code id="preview">—</code>
+        </span>
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+      </div>
+
+      <button type="button" id="dlBtn" class="btn primary big" aria-disabled="true">
+        <svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16"/>
+        </svg>
+        <span>Download File</span>
+      </button>
+    </section>
+
+  </main>
+
+  <footer>Code Compiler</footer>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="dlg" aria-labelledby="dlgT" aria-describedby="dlgM">
+    <form method="dialog">
+      <h3 id="dlgT"></h3>
+      <p id="dlgM"></p>
+      <div class="row">
+        <button value="cancel" class="btn">Cancel</button>
+        <button value="ok" class="btn primary">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="script.js" defer></script>
+</body>
+</html>
