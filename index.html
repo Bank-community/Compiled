@@ -500,11 +500,30 @@
       color: var(--tx);
     }
 
-    /* Primary & Secondary Actions */
+    /* Primary & Secondary Actions — 70 / 30 split, always one row */
     .actions {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
       gap: 8px;
+      align-items: stretch;
+    }
+
+    .actions .btn {
+      min-width: 0;
+      white-space: nowrap;
+    }
+
+    /* Compact secondary button so "Paste Code" fits the 30% column on phones */
+    #pasteBtn {
+      padding: 0 6px;
+      gap: 4px;
+      font-size: 0.78rem;
+    }
+
+    #pasteBtn svg.ico,
+    #pasteBtn .spin {
+      width: 15px;
+      height: 15px;
     }
 
     /* ========================================================================
@@ -921,6 +940,28 @@
       .tool-btn.danger {
         margin-left: auto;
       }
+
+      #pasteBtn {
+        padding: 0 12px;
+        gap: 7px;
+        font-size: 0.95rem;
+      }
+
+      #pasteBtn svg.ico,
+      #pasteBtn .spin {
+        width: 18px;
+        height: 18px;
+      }
+    }
+
+    @media (max-width: 359px) {
+      #pasteBtn {
+        padding: 0 4px;
+      }
+
+      #pasteBtn svg.ico {
+        display: none;
+      }
     }
 
     @media (min-width: 768px) {
@@ -1199,7 +1240,7 @@
 
   </main>
 
-  <footer>Code Compiler</footer>
+  <footer>Code Compiler by Build with Prince</footer>
 
   <div id="toast" role="status" aria-live="polite"></div>
 
